@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>⚡ tiny bat & ball · miss fx</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0c0f1e;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Courier New', monospace;
+        }
+        .game-wrapper {
+            padding: 12px;
+            background: #12172e;
+            border-radius: 40px;
+            box-shadow: 0 0 0 3px #5f4faf, 0 20px 30px black;
+        }
+        canvas {
+            display: block;
+            width: 400px;
+            height: 300px;
+            border-radius: 28px;
+            background: #191e36;
+            cursor: none;
+            box-shadow: inset 0 0 40px #0b0d1a;
+        }
+        .badge {
+            text-align: center;
+            margin-top: 12px;
+            font-size: 22px;
+            font-weight: bold;
+            letter-spacing: 3px;
+            color: #b3d6ff;
+            text-shadow: 0 0 5px cyan;
+        }
+        .miss-flash {
+            animation: blink 0.15s 2;
+        }
+        @keyframes blink {
+            0% { background: #ffd0b0; box-shadow: 0 0 0 3px #ff7777; }
+            100% { background: #12172e; box-shadow: 0 0 0 3px #5f4faf; }
+        }
+    </style>
+</head>
+<body>
+<div class="game-wrapper" id="wrapper">
+    <canvas id="gameCanvas" width="400" height="300"></canvas>
+    <div class="badge" id="scoreDisplay">💥 000</div>
+</div>
+
+<script>
+    (function tinyArcade() {
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreSpan = document.getElementById('scoreDisplay');
+        const wrapper = document.getElementById('wrapper');
+
+        const W = 400, H = 300;
+        const BAT_W = 16, BAT_H = 64;
+        let batY = H/2 - BAT_H/2;
+        
+        let ballX = 220, ballY = 150;
+        let ballVX = -3.2, ballVY = 2.3;   // starts moving left
+        
+        let hits = 0;
+        let mouseY = batY + BAT_H/2;
+        
+        // miss effect trigger
+        let missBlink = false;
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const scaleY = canvas.height / rect.height;
+            let rawY = (e.clientY - rect.top) * scaleY;
+            rawY = Math.max(0, Math.min(H - BAT_H, rawY));
+            batY = rawY;
+            mouseY = rawY + BAT_H/2;
+        });
+
+        canvas.addEventListener('mouseenter', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const scaleY = canvas.height / rect.height;
+            let rawY = (e.clientY - rect.top) * scaleY;
+            rawY = Math.max(0, Math.min(H - BAT_H, rawY));
+            batY = rawY;
+            mouseY = rawY + BAT_H/2;
+        });
+
+        function update() {
+            ballX += ballVX;
+            ballY += ballVY;
+
+            // top/bottom bounce
+            if (ballY < 5) {
+                ballY = 5;
+                ballVY = -ballVY;
+            }
+            if (ballY > H - 5) {
+                ballY = H - 5;
+                ballVY = -ballVY;
+            }
+
+            // right wall bounce (keep playing)
+            if (ballX > W - 8) {
+                ballX = W - 8;
+                ballVX = -ballVX;
+            }
+
+            // LEFT side collision with bat
+            if (ballX < 18) {  // ball near left edge
+                const ballCenterY = ballY;
+                const batTop = batY;
+                const batBottom = batY + BAT_H;
+                
+                // check bat hit (with soft margin)
+                if (ballCenterY >= batTop - 4 && ballCenterY <= batBottom + 4) {
+                    // HIT!
+                    ballX = 22;  // push just right of bat
+                    ballVX = Math.abs(ballVX) * 1.03;  // positive direction (to the right)
+                    
+                    // add spin based on hit position
+                    let hitPos = (ballCenterY - batTop) / BAT_H;
+                    let angleFactor = (hitPos - 0.5) * 3.2;
+                    ballVY += angleFactor * 0.8;
+                    
+                    // keep speed in check
+                    let maxSpeed = 6.8;
+                    if (Math.abs(ballVX) > maxSpeed) ballVX = maxSpeed;
+                    if (Math.abs(ballVY) > maxSpeed) ballVY = Math.sign(ballVY) * maxSpeed;
+                    
+                    hits++;
+                    scoreSpan.innerText = '💥 ' + hits.toString().padStart(3, '0');
+                    missBlink = false;
+                } else {
+                    // MISS! ball passes bat
+                    if (ballX < 8) {  // ball escaped left side
+                        ballX = 300;  // respawn right side
+                        ballY = 40 + Math.random() * 220;
+                        ballVX = -2.8 - Math.random() * 2;  // move left again
+                        ballVY = (Math.random() - 0.5) * 5;
+                        hits = 0;
+                        scoreSpan.innerText = '💥 000';
+                        
+                        // trigger miss flash
+                        missBlink = true;
+                        wrapper.classList.add('miss-flash');
+                        setTimeout(() => {
+                            wrapper.classList.remove('miss-flash');
+                        }, 300);
+                    }
+                }
+            }
+
+            // keep ball from weird left positions
+            if (ballX < 12) ballX = 18;
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, W, H);
+
+            // subtle grid
+            ctx.strokeStyle = '#8899dd20';
+            ctx.lineWidth = 0.6;
+            for (let i = 20; i < H; i += 20) {
+                ctx.beginPath();
+                ctx.moveTo(0, i);
+                ctx.lineTo(W, i);
+                ctx.stroke();
+            }
+
+            // ---- BAT (cyber paddle) ----
+            ctx.shadowColor = '#3f8eff';
+            ctx.shadowBlur = 25;
+            ctx.fillStyle = '#90c0ff';
+            ctx.beginPath();
+            ctx.roundRect(6, batY, BAT_W, BAT_H, 12);
+            ctx.fill();
+            // inner light
+            ctx.shadowBlur = 12;
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.roundRect(9, batY+5, 8, BAT_H-10, 6);
+            ctx.fill();
+            
+            // ---- BALL (glowing core) ----
+            ctx.shadowBlur = 32;
+            ctx.shadowColor = '#ffb27f';
+            ctx.beginPath();
+            ctx.arc(ballX, ballY, 7, 0, 2 * Math.PI);
+            ctx.fillStyle = '#ffcf8a';
+            ctx.fill();
+            // highlight
+            ctx.shadowBlur = 8;
+            ctx.beginPath();
+            ctx.arc(ballX-2, ballY-2, 2.2, 0, 2*Math.PI);
+            ctx.fillStyle = '#fffee5';
+            ctx.fill();
+
+            // bat area glow (mood)
+            ctx.shadowBlur = 40;
+            ctx.fillStyle = '#4466cc30';
+            ctx.beginPath();
+            ctx.arc(12, batY + BAT_H/2, 40, 0, Math.PI*2);
+            ctx.fill();
+
+            // reset shadow
+            ctx.shadowBlur = 0;
+            ctx.shadowColor = 'transparent';
+
+            // small indicator when miss happens (extra visual)
+            if (missBlink) {
+                ctx.font = 'bold 24px monospace';
+                ctx.fillStyle = '#ff8866';
+                ctx.shadowBlur = 30;
+                ctx.shadowColor = '#ff0000';
+                ctx.fillText('✖', 180, 140);
+            }
+        }
+
+        // helper roundRect
+        CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+            if (w < 2 * r) r = w / 2;
+            if (h < 2 * r) r = h / 2;
+            this.moveTo(x + r, y);
+            this.lineTo(x + w - r, y);
+            this.quadraticCurveTo(x + w, y, x + w, y + r);
+            this.lineTo(x + w, y + h - r);
+            this.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+            this.lineTo(x + r, y + h);
+            this.quadraticCurveTo(x, y + h, x, y + h - r);
+            this.lineTo(x, y + r);
+            this.quadraticCurveTo(x, y, x + r, y);
+            return this;
+        };
+
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+        loop();
+
+        canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    })();
+</script>
+</body>
+</html>
